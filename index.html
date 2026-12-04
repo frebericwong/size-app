@@ -44,7 +44,7 @@
     .preview-wrap { margin-top: 14px; display: none; flex-direction: column; gap: 10px; }
     .preview-img { width: 100%; border-radius: 12px; border: 1px solid #e2e8f0; display: block; }
     .btn-save { width: 100%; background: #059669; color: #fff; border: none; border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; }
-    .btn-save:disabled { opacity: 0.55; }
+    .btn-save:disabled { opacity: 0.55; cursor: not-allowed; }
     .sub-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .btn-sub { border: none; border-radius: 10px; padding: 10px 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .btn-blue { background: #0284c7; color: #fff; }
@@ -157,7 +157,7 @@
       </div>
 
       <div id="previewWrap" class="preview-wrap">
-        <div style="font-size:12px;font-weight:700;color:#475569;">相片中央水印即時預覽（只顯示編號及尺寸）</div>
+        <div style="font-size:12px;font-weight:700;color:#475569;">相片中央純文字水印預覽（無黑色底框）</div>
         <img id="previewImg" class="preview-img" alt="水印預覽" />
         <button id="saveRecordBtn" class="btn-save">儲存記錄</button>
         <div class="sub-actions">
@@ -221,7 +221,7 @@
           設定後每次按儲存自動上傳至上述資料夾
         </label>
         <div>
-          <button id="toggleScriptBtn" class="act-btn c-blue" style="padding:0;text-decoration:underline;">查看／複製 Google Apps Script 腳本</button>
+          <button id="toggleScriptBtn" class="act-btn c-blue" style="padding:0;text-decoration:underline;">查看／複製 Google Apps Script v4 腳本</button>
           <div id="scriptArea" class="hidden">
             <textarea id="scriptCodeBox" class="script-box" rows="7" readonly></textarea>
             <button id="copyScriptBtn" class="btn-sm btn-dark" style="width:100%;margin-top:6px;">一鍵複製腳本</button>
@@ -241,19 +241,42 @@
     const STORE = 'records';
     const SETTINGS_KEY = 'photo_size_settings_v2';
 
-    const APPS_SCRIPT_CODE = `function doPost(e) {
+    const APPS_SCRIPT_CODE = `function doGet() {
+  return ContentService.createTextOutput('v4_VERIFIED_OK').setMimeType(ContentService.MimeType.TEXT);
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
   try {
+    lock.waitLock(20000);
     var data = JSON.parse(e.postData.contents);
     if (data.action === 'ping') {
-      return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4' })).setMimeType(ContentService.MimeType.JSON);
+    }
+    var cache = CacheService.getScriptCache();
+    if (data.uploadId) {
+      var doneId = cache.get('up_' + data.uploadId);
+      if (doneId) {
+        return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4', duplicate: true, fileId: doneId })).setMimeType(ContentService.MimeType.JSON);
+      }
     }
     var folder = data.folderId ? DriveApp.getFolderById(data.folderId) : DriveApp.getRootFolder();
-    var bytes = Utilities.base64Decode(data.base64);
-    var blob = Utilities.newBlob(bytes, 'image/jpeg', data.fileName);
+    var rawBase64 = data.base64 || data.imageBase64 || data.imageData || data.image || data.fileData || '';
+    if (rawBase64.indexOf(',') !== -1) rawBase64 = rawBase64.split(',')[1];
+    if (!rawBase64) return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: 'Empty base64' })).setMimeType(ContentService.MimeType.JSON);
+    var bytes = Utilities.base64Decode(rawBase64);
+    if (!bytes || bytes.length === 0) return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: 'Zero bytes decoded' })).setMimeType(ContentService.MimeType.JSON);
+    var name = (data.fileName || ('IMG_' + new Date().getTime())).trim();
+    var existing = folder.getFilesByName(name);
+    while (existing.hasNext()) { existing.next().setTrashed(true); }
+    var blob = Utilities.newBlob(bytes, 'image/jpeg', name);
     var file = folder.createFile(blob);
-    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', fileId: file.getId() })).setMimeType(ContentService.MimeType.JSON);
+    if (data.uploadId) cache.put('up_' + data.uploadId, file.getId(), 300);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4', fileId: file.getId(), size: bytes.length })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
   }
 }`;
 
@@ -266,6 +289,7 @@
       facingMode: 'environment',
       flashOn: false,
       editingId: null,
+      isSaving: false,
       syncing: false,
       settings: { scriptUrl: '', folderInput: '', autoSync: true }
     };
@@ -295,589 +319,3 @@
     }
 
     let toastTimer = null;
-    function showToast(msg) {
-      const el = $('toast');
-      el.textContent = msg;
-      el.style.display = 'block';
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3000);
-    }
-
-    // --- IndexedDB ---
-    function openDB() {
-      return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VER);
-        req.onupgradeneeded = (e) => {
-          const db = e.target.result;
-          if (!db.objectStoreNames.contains(STORE)) {
-            db.createObjectStore(STORE, { keyPath: 'id' });
-          }
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function dbGetAll() {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function dbPut(rec) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(rec);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
-
-    async function dbDel(id) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
-
-    // --- 壓縮原圖與繪製正中央純文字水印 ---
-    function compressRawImage(src) {
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxDim = 1600;
-          let w = img.naturalWidth, h = img.naturalHeight;
-          if (w > maxDim || h > maxDim) {
-            const r = Math.min(maxDim / w, maxDim / h);
-            w = Math.round(w * r);
-            h = Math.round(h * r);
-          }
-          const c = document.createElement('canvas');
-          c.width = w; c.height = h;
-          c.getContext('2d').drawImage(img, 0, 0, w, h);
-          resolve(c.toDataURL('image/jpeg', 0.9));
-        };
-        img.src = src;
-      });
-    }
-
-    function drawCenterWatermark(imgSrc, code, wMm, hMm) {
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const w = img.naturalWidth, h = img.naturalHeight;
-          const c = document.createElement('canvas');
-          c.width = w; c.height = h;
-          const ctx = c.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-
-          const lines = [];
-          if (code) lines.push(code);
-          if (wMm && hMm) lines.push(`${wMm} × ${hMm} mm`);
-
-          if (lines.length > 0) {
-            const base = Math.max(28, Math.round(Math.min(w, h) * 0.068));
-            ctx.font = `bold ${base}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-
-            let maxW = 0;
-            lines.forEach((t) => { maxW = Math.max(maxW, ctx.measureText(t).width); });
-
-            const padX = Math.round(base * 0.85);
-            const padY = Math.round(base * 0.55);
-            const lh = Math.round(base * 1.38);
-            const boxW = Math.min(w - 40, maxW + padX * 2);
-            const boxH = lines.length * lh + padY * 2;
-            const bx = (w - boxW) / 2;
-            const by = (h - boxH) / 2;
-            const r = Math.round(base * 0.35);
-
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-            ctx.beginPath();
-            ctx.moveTo(bx + r, by);
-            ctx.lineTo(bx + boxW - r, by);
-            ctx.quadraticCurveTo(bx + boxW, by, bx + boxW, by + r);
-            ctx.lineTo(bx + boxW, by + boxH - r);
-            ctx.quadraticCurveTo(bx + boxW, by + boxH, bx + boxW - r, by + boxH);
-            ctx.lineTo(bx + r, by + boxH);
-            ctx.quadraticCurveTo(bx, by + boxH, bx, by + boxH - r);
-            ctx.lineTo(bx, by + r);
-            ctx.quadraticCurveTo(bx, by, bx + r, by);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.fillStyle = '#ffffff';
-            const sy = by + padY + lh / 2;
-            lines.forEach((t, idx) => ctx.fillText(t, w / 2, sy + idx * lh, boxW - padX));
-          }
-          resolve(c.toDataURL('image/jpeg', 0.88));
-        };
-        img.src = imgSrc;
-      });
-    }
-
-    async function refreshPreview() {
-      const w = $('widthInput').value.trim();
-      const h = $('heightInput').value.trim();
-      const code = $('codeInput').value.trim();
-      if (w && h) {
-        $('areaHint').classList.remove('hidden');
-        $('singleAreaVal').textContent = calcAreaSqm(w, h).toFixed(4);
-      } else {
-        $('areaHint').classList.add('hidden');
-      }
-      if (!state.rawPhoto) {
-        $('previewWrap').style.display = 'none';
-        return;
-      }
-      state.watermarkedPhoto = await drawCenterWatermark(state.rawPhoto, code, w, h);
-      $('previewImg').src = state.watermarkedPhoto;
-      $('previewWrap').style.display = 'flex';
-      updateSaveBtnText();
-    }
-
-    function updateNetAndCloudUI() {
-      const online = navigator.onLine;
-      $('netDot').className = 'dot ' + (online ? 'dot-on' : 'dot-off');
-      $('netText').textContent = online ? '線上模式' : '線下模式（本地保存）';
-      $('dbCount').textContent = `本地已存 ${state.records.length} 筆`;
-
-      const hasCloud = Boolean(state.settings.scriptUrl && state.settings.autoSync);
-      $('cloudBar').style.display = hasCloud ? 'flex' : 'none';
-      if (hasCloud) {
-        $('cloudFolderLabel').textContent = state.settings.folderInput ? '指定資料夾' : '根目錄';
-      }
-      updateSaveBtnText();
-    }
-
-    function updateSaveBtnText() {
-      const btn = $('saveRecordBtn');
-      if (state.syncing) { btn.textContent = '儲存與上傳中...'; btn.disabled = true; return; }
-      btn.disabled = false;
-      const canAuto = navigator.onLine && state.settings.autoSync && state.settings.scriptUrl;
-      btn.textContent = canAuto ? '儲存記錄（自動直傳指定雲端）' : '儲存記錄（保存至手機當日表）';
-    }
-
-    // --- 相機控制 ---
-    function stopCamera() {
-      if (state.stream) {
-        state.stream.getTracks().forEach((t) => t.stop());
-        state.stream = null;
-      }
-      state.flashOn = false;
-      $('flashBtn').className = 'pill pill-dark';
-      $('flashBtn').textContent = '閃光燈：關';
-      $('camBox').style.display = 'none';
-      $('camLaunch').style.display = 'block';
-    }
-
-    async function startCamera(mode) {
-      stopCamera();
-      state.facingMode = mode || state.facingMode;
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: state.facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false
-        });
-        state.stream = stream;
-        $('camLaunch').style.display = 'none';
-        $('camBox').style.display = 'block';
-        const v = $('videoEl');
-        v.srcObject = stream;
-        await v.play();
-      } catch {
-        showToast('無法開啟即時鏡頭，請使用下方「手機原生相機」');
-      }
-    }
-
-    async function toggleFlash() {
-      if (!state.stream) return;
-      const track = state.stream.getVideoTracks()[0];
-      if (!track) return;
-      const next = !state.flashOn;
-      try {
-        await track.applyConstraints({ advanced: [{ torch: next }] });
-        state.flashOn = next;
-        $('flashBtn').className = 'pill ' + (next ? 'pill-flash-on' : 'pill-dark');
-        $('flashBtn').textContent = '閃光燈：' + (next ? '開' : '關');
-      } catch {
-        showToast('iPhone 網頁不支援手電筒閃光，請改用「手機原生相機」');
-      }
-    }
-
-    async function handleFileInput(e) {
-      const file = e.target.files && e.target.files[0];
-      e.target.value = '';
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = async () => {
-        state.rawPhoto = await compressRawImage(reader.result);
-        refreshPreview();
-      };
-      reader.readAsDataURL(file);
-    }
-
-    // --- 雲端上傳（純編號檔名，無 .jpg，無 .txt） ---
-    async function uploadSingleToCloud(rec) {
-      if (!state.settings.scriptUrl || !navigator.onLine) return false;
-      const base64 = rec.photo.split(',')[1];
-      const fileName = rec.code.trim() || ('IMG_' + rec.id);
-      const res = await fetch(state.settings.scriptUrl.trim(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          folderId: extractFolderId(state.settings.folderInput),
-          fileName,
-          base64
-        })
-      });
-      const json = await res.json();
-      return json.status === 'ok';
-    }
-
-    async function dataUrlToFile(dataUrl, pureName) {
-      const res = await fetch(dataUrl);
-      const blob = await res.blob();
-      return new File([blob], pureName || 'photo', { type: 'image/jpeg' });
-    }
-
-    function downloadPhoto(dataUrl, pureName) {
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = pureName || 'photo';
-      a.click();
-    }
-
-    async function sharePurePhoto(dataUrl, pureName) {
-      try {
-        const file = await dataUrlToFile(dataUrl, pureName);
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file] });
-        } else {
-          downloadPhoto(dataUrl, pureName);
-          showToast('已直接下載相片到手機');
-        }
-      } catch (err) {
-        if (err && err.name !== 'AbortError') showToast('分享已取消或失敗');
-      }
-    }
-
-    // --- 渲染當日表格 ---
-    function renderTable() {
-      const dayRecs = state.records
-        .filter((r) => r.date === state.selectedDate)
-        .sort((a, b) => b.createdAt - a.createdAt);
-
-      const pending = dayRecs.filter((r) => !r.synced).length;
-      const batchBtn = $('batchSyncBtn');
-      if (pending > 0 && state.settings.scriptUrl) {
-        batchBtn.classList.remove('hidden');
-        batchBtn.textContent = `補傳雲端 (${pending})`;
-      } else {
-        batchBtn.classList.add('hidden');
-      }
-
-      const tbody = $('tableBody');
-      if (dayRecs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty">當日暫無記錄</td></tr>';
-        $('tableFoot').classList.add('hidden');
-        return;
-      }
-
-      let total = 0;
-      tbody.innerHTML = dayRecs.map((r) => {
-        total += r.areaSqm || 0;
-        const isEdit = state.editingId === r.id;
-        return `
-          <tr>
-            <td><img src="${r.photo}" class="thumb" data-zoom="${r.id}" alt="${escHtml(r.code)}" /></td>
-            <td>
-              ${isEdit
-                ? `<input class="edit-inp" id="ed_code_${r.id}" value="${escHtml(r.code)}" />`
-                : `<strong>${escHtml(r.code)}</strong><br><span class="badge ${r.synced ? 'b-ok' : 'b-wait'}">${r.synced ? '已同步' : '待同步'}</span>`}
-            </td>
-            <td>
-              ${isEdit
-                ? `<input type="number" class="edit-inp" style="width:52px" id="ed_w_${r.id}" value="${escHtml(r.widthMm)}" /> × <input type="number" class="edit-inp" style="width:52px" id="ed_h_${r.id}" value="${escHtml(r.heightMm)}" />`
-                : `${escHtml(r.widthMm)} × ${escHtml(r.heightMm)}`}
-            </td>
-            <td class="num">${(r.areaSqm || 0).toFixed(4)}</td>
-            <td style="text-align:right;white-space:nowrap;">
-              ${isEdit
-                ? `<button class="act-btn c-green" data-save="${r.id}">存</button><button class="act-btn c-gray" data-cancel="${r.id}">取</button>`
-                : `<button class="act-btn c-blue" data-edit="${r.id}">改</button><button class="act-btn c-gray" data-dl="${r.id}">下載</button><button class="act-btn c-red" data-del="${r.id}">刪</button>`}
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      $('tableFoot').classList.remove('hidden');
-      $('totalLabel').textContent = `當日總面積（共 ${dayRecs.length} 件）`;
-      $('totalAreaVal').textContent = `${total.toFixed(4)} m²`;
-      updateNetAndCloudUI();
-    }
-
-    // --- 事件綁定 ---
-    $('startCamBtn').onclick = () => startCamera('environment');
-    $('closeCamBtn').onclick = stopCamera;
-    $('flashBtn').onclick = toggleFlash;
-    $('flipCamBtn').onclick = () => startCamera(state.facingMode === 'environment' ? 'user' : 'environment');
-    $('pickGalleryBtn').onclick = () => $('galleryInput').click();
-    $('camGalleryBtn').onclick = () => { stopCamera(); $('galleryInput').click(); };
-    $('nativeCamBtn').onclick = () => $('nativeCamInput').click();
-    $('galleryInput').onchange = handleFileInput;
-    $('nativeCamInput').onchange = handleFileInput;
-
-    $('shutterBtn').onclick = async () => {
-      const v = $('videoEl');
-      const c = document.createElement('canvas');
-      c.width = v.videoWidth || 1280;
-      c.height = v.videoHeight || 720;
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-      stopCamera();
-      state.rawPhoto = await compressRawImage(c.toDataURL('image/jpeg', 0.92));
-      refreshPreview();
-    };
-
-    ['codeInput', 'widthInput', 'heightInput'].forEach((id) => {
-      $(id).addEventListener('input', refreshPreview);
-    });
-
-    $('clearPhotoBtn').onclick = () => {
-      state.rawPhoto = null;
-      state.watermarkedPhoto = null;
-      refreshPreview();
-    };
-
-    $('downloadCurrentBtn').onclick = () => {
-      if (state.watermarkedPhoto) downloadPhoto(state.watermarkedPhoto, $('codeInput').value.trim());
-    };
-
-    $('shareCurrentBtn').onclick = () => {
-      if (state.watermarkedPhoto) sharePurePhoto(state.watermarkedPhoto, $('codeInput').value.trim());
-    };
-
-    $('saveRecordBtn').onclick = async () => {
-      const code = $('codeInput').value.trim();
-      const w = $('widthInput').value.trim();
-      const h = $('heightInput').value.trim();
-      if (!state.watermarkedPhoto) return showToast('請先影相或揀相');
-      if (!code) return showToast('請輸入編號');
-      if (!w || !h) return showToast('請輸入寬及高 (mm)');
-
-      const rec = {
-        id: `${Date.now()}_${Math.random().toString(36).slice(2,6)}`,
-        date: state.selectedDate,
-        code,
-        widthMm: w,
-        heightMm: h,
-        areaSqm: calcAreaSqm(w, h),
-        rawPhoto: state.rawPhoto,
-        photo: state.watermarkedPhoto,
-        synced: false,
-        createdAt: Date.now()
-      };
-
-      await dbPut(rec);
-      state.records.unshift(rec);
-      state.rawPhoto = null;
-      state.watermarkedPhoto = null;
-      $('codeInput').value = '';
-      $('widthInput').value = '';
-      $('heightInput').value = '';
-      refreshPreview();
-      renderTable();
-
-      if (navigator.onLine && state.settings.autoSync && state.settings.scriptUrl) {
-        state.syncing = true;
-        updateSaveBtnText();
-        try {
-          const ok = await uploadSingleToCloud(rec);
-          if (ok) {
-            rec.synced = true;
-            await dbPut(rec);
-            renderTable();
-            showToast(`已儲存並自動上傳雲端：${rec.code}`);
-          } else {
-            showToast('已儲存於手機（雲端上傳失敗，可稍後補傳）');
-          }
-        } catch {
-          showToast('已儲存於手機（雲端連線失敗，可稍後補傳）');
-        } finally {
-          state.syncing = false;
-          updateSaveBtnText();
-        }
-      } else {
-        showToast(navigator.onLine ? '已儲存至當日表格' : '線下模式：已安全存於手機，有網後可補傳雲端');
-      }
-    };
-
-    $('datePicker').onchange = (e) => {
-      state.selectedDate = e.target.value || getTodayStr();
-      state.editingId = null;
-      renderTable();
-    };
-
-    $('tableBody').onclick = async (e) => {
-      const t = e.target;
-      if (t.dataset.zoom) {
-        const rec = state.records.find((r) => r.id === t.dataset.zoom);
-        if (rec) { $('zoomImg').src = rec.photo; $('zoomModal').style.display = 'flex'; }
-      } else if (t.dataset.edit) {
-        state.editingId = t.dataset.edit;
-        renderTable();
-      } else if (t.dataset.cancel) {
-        state.editingId = null;
-        renderTable();
-      } else if (t.dataset.save) {
-        const id = t.dataset.save;
-        const rec = state.records.find((r) => r.id === id);
-        if (!rec) return;
-        const nc = $(`ed_code_${id}`).value.trim();
-        const nw = $(`ed_w_${id}`).value.trim();
-        const nh = $(`ed_h_${id}`).value.trim();
-        if (!nc || !nw || !nh) return showToast('編號及尺寸不可留空');
-        rec.code = nc;
-        rec.widthMm = nw;
-        rec.heightMm = nh;
-        rec.areaSqm = calcAreaSqm(nw, nh);
-        rec.photo = await drawCenterWatermark(rec.rawPhoto || rec.photo, nc, nw, nh);
-        rec.synced = false;
-        await dbPut(rec);
-        state.editingId = null;
-        renderTable();
-        showToast('已更新尺寸並重繪中央水印');
-      } else if (t.dataset.dl) {
-        const rec = state.records.find((r) => r.id === t.dataset.dl);
-        if (rec) downloadPhoto(rec.photo, rec.code);
-      } else if (t.dataset.del) {
-        if (!confirm('確定要刪除這筆記錄？')) return;
-        const id = t.dataset.del;
-        await dbDel(id);
-        state.records = state.records.filter((r) => r.id !== id);
-        renderTable();
-        showToast('已刪除記錄');
-      }
-    };
-
-    $('zoomModal').onclick = () => { $('zoomModal').style.display = 'none'; };
-
-    $('batchSyncBtn').onclick = async () => {
-      if (!navigator.onLine) return showToast('目前離線，請連網後再補傳');
-      if (!state.settings.scriptUrl) return showToast('請先設定 Apps Script 網址');
-      const pending = state.records.filter((r) => r.date === state.selectedDate && !r.synced);
-      if (!pending.length) return;
-      $('batchSyncBtn').disabled = true;
-      $('batchSyncBtn').textContent = '補傳中...';
-      let okCount = 0;
-      for (const r of pending) {
-        try {
-          if (await uploadSingleToCloud(r)) {
-            r.synced = true;
-            await dbPut(r);
-            okCount++;
-          }
-        } catch {}
-      }
-      $('batchSyncBtn').disabled = false;
-      renderTable();
-      showToast(`補傳完成：成功 ${okCount} / ${pending.length} 張`);
-    };
-
-    $('exportCsvBtn').onclick = () => {
-      const dayRecs = state.records.filter((r) => r.date === state.selectedDate);
-      if (!dayRecs.length) return showToast('當日沒有記錄可匯出');
-      let total = 0;
-      const rows = [['日期', '編號', '寬(mm)', '高(mm)', '面積(m²)', '雲端狀態']];
-      dayRecs.forEach((r) => {
-        total += r.areaSqm || 0;
-        rows.push([r.date, r.code, r.widthMm, r.heightMm, (r.areaSqm || 0).toFixed(4), r.synced ? '已同步' : '待同步']);
-      });
-      rows.push(['總計', `${dayRecs.length} 件`, '', '', total.toFixed(4), '']);
-      const blob = new Blob(['\uFEFF' + rows.map((x) => x.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `尺寸記錄_${state.selectedDate}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    };
-
-    // --- 雲端設定視窗 ---
-    $('scriptCodeBox').value = APPS_SCRIPT_CODE;
-    $('openSettingsBtn').onclick = () => {
-      $('scriptUrlInp').value = state.settings.scriptUrl || '';
-      $('folderUrlInp').value = state.settings.folderInput || '';
-      $('autoSyncChk').checked = state.settings.autoSync !== false;
-      $('settingsModal').style.display = 'flex';
-    };
-    $('closeSettingsBtn').onclick = () => { $('settingsModal').style.display = 'none'; };
-    $('toggleScriptBtn').onclick = () => { $('scriptArea').classList.toggle('hidden'); };
-    $('copyScriptBtn').onclick = () => {
-      navigator.clipboard.writeText(APPS_SCRIPT_CODE).then(() => showToast('已複製 Google Apps Script'));
-    };
-    $('testSaveSettingsBtn').onclick = async () => {
-      const url = $('scriptUrlInp').value.trim();
-      const folder = $('folderUrlInp').value.trim();
-      const auto = $('autoSyncChk').checked;
-      state.settings = { scriptUrl: url, folderInput: folder, autoSync: auto };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-      updateNetAndCloudUI();
-      if (!url) {
-        $('settingsModal').style.display = 'none';
-        return showToast('已儲存設定（未填雲端網址）');
-      }
-      if (!navigator.onLine) {
-        $('settingsModal').style.display = 'none';
-        return showToast('已儲存設定（離線狀態跳過連線測試）');
-      }
-      $('testSaveSettingsBtn').textContent = '測試連線中...';
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'ping' })
-        });
-        const j = await res.json();
-        if (j.status === 'ok') {
-          showToast('連線成功！已鎖定自動上傳資料夾');
-          $('settingsModal').style.display = 'none';
-        } else {
-          showToast('設定已儲存，但測試回應異常，請檢查部署權限是否為「所有人」');
-        }
-      } catch {
-        showToast('設定已儲存，但無法連線至網址，請確認網址結尾為 /exec');
-      } finally {
-        $('testSaveSettingsBtn').textContent = '測試並儲存設定';
-      }
-    };
-
-    // --- 啟動初始化 ---
-    window.addEventListener('online', updateNetAndCloudUI);
-    window.addEventListener('offline', updateNetAndCloudUI);
-
-    (async function init() {
-      $('datePicker').value = state.selectedDate;
-      try {
-        const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-        state.settings = { scriptUrl: saved.scriptUrl || '', folderInput: saved.folderInput || '', autoSync: saved.autoSync !== false };
-      } catch {}
-      try {
-        state.records = await dbGetAll();
-      } catch {
-        showToast('本地資料庫初始化失敗');
-      }
-      updateNetAndCloudUI();
-      renderTable();
-    })();
-  </script>
-</body>
-</html>
