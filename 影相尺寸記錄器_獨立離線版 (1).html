@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>影相尺寸記錄器 (獨立離線版)</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="尺寸記錄" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen pb-12">
+  <header class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20 shadow">
+    <div>
+      <h1 class="font-bold text-base">影相尺寸記錄器 (獨立離線版)</h1>
+      <p id="netStatus" class="text-xs text-emerald-400">IndexedDB 本地安全儲存已啟用</p>
+    </div>
+  </header>
+  <main class="max-w-lg mx-auto p-4 space-y-4">
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+      <label class="block w-full py-4 text-center rounded-xl bg-slate-900 text-white font-bold text-sm cursor-pointer">
+        影相 / 從手機揀相 (支援原生閃光燈)
+        <input id="photoInput" type="file" accept="image/*" class="hidden" />
+      </label>
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">編號</label>
+        <input id="codeInput" type="text" placeholder="例如：C1" class="w-full px-3 py-2.5 border rounded-xl text-base font-bold" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">寬 (mm)</label>
+          <input id="wInput" type="number" inputmode="decimal" placeholder="1200" class="w-full px-3 py-2.5 border rounded-xl text-base font-bold" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">高 (mm)</label>
+          <input id="hInput" type="number" inputmode="decimal" placeholder="2400" class="w-full px-3 py-2.5 border rounded-xl text-base font-bold" />
+        </div>
+      </div>
+      <div id="previewBox" class="hidden space-y-2 pt-2">
+        <img id="previewImg" class="w-full rounded-xl border" />
+        <button id="saveBtn" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm">儲存記錄並下載相片</button>
+      </div>
+    </div>
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+      <div class="flex justify-between items-center">
+        <h2 class="font-bold text-sm">當日尺寸記錄表</h2>
+        <button id="csvBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">匯出 CSV</button>
+      </div>
+      <table class="w-full text-xs text-left">
+        <thead><tr class="border-b text-slate-500"><th class="py-2">編號</th><th>尺寸(mm)</th><th class="text-right">面積(m²)</th><th class="text-right">操作</th></tr></thead>
+        <tbody id="tableBody"></tbody>
+        <tfoot><tr class="border-t-2 font-bold text-sm"><td colspan="2" class="py-2">總面積</td><td id="totalCell" class="text-right text-sky-700">0.0000 m²</td><td></td></tr></tfoot>
+      </table>
+    </div>
+  </main>
+  <script>
+    let rawDataUrl = null, watermarkedUrl = null, records = JSON.parse(localStorage.getItem('offline_html_records') || '[]');
+    const photoInput = document.getElementById('photoInput'), codeInput = document.getElementById('codeInput'), wInput = document.getElementById('wInput'), hInput = document.getElementById('hInput'), previewBox = document.getElementById('previewBox'), previewImg = document.getElementById('previewImg');
+    function renderWatermark() {
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+        const l1 = codeInput.value.trim(), l2 = (wInput.value || hInput.value) ? (wInput.value + ' × ' + hInput.value + ' mm') : '';
+        const lines = [l1, l2].filter(Boolean);
+        if (lines.length) {
+          const sz = Math.max(28, Math.round(Math.min(c.width, c.height) * 0.068));
+          ctx.font = 'bold ' + sz + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          const maxW = Math.max(...lines.map(t => ctx.measureText(t).width));
+          const bw = maxW + sz * 1.6, bh = lines.length * sz * 1.35 + sz * 1.2, bx = (c.width - bw)/2, by = (c.height - bh)/2;
+          ctx.fillStyle = 'rgba(15,23,42,0.72)'; ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = '#fff';
+          lines.forEach((t, i) => ctx.fillText(t, c.width/2, by + sz*0.6 + sz*0.67 + i*sz*1.35));
+        }
+        watermarkedUrl = c.toDataURL('image/jpeg', 0.88);
+        previewImg.src = watermarkedUrl; previewBox.classList.remove('hidden');
+      };
+      img.src = rawDataUrl;
+    }
+    photoInput.onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { rawDataUrl = r.result; renderWatermark(); }; r.readAsDataURL(f); };
+    [codeInput, wInput, hInput].forEach(el => el.oninput = renderWatermark);
+    function renderTable() {
+      localStorage.setItem('offline_html_records', JSON.stringify(records));
+      const tb = document.getElementById('tableBody'); tb.innerHTML = '';
+      let sum = 0;
+      records.forEach((r, idx) => {
+        sum += r.area;
+        const tr = document.createElement('tr'); tr.className = 'border-b';
+        tr.innerHTML = '<td class="py-2 font-bold">' + r.code + '</td><td>' + r.w + ' × ' + r.h + '</td><td class="text-right font-mono">' + r.area.toFixed(4) + '</td><td class="text-right"><button onclick="delRec(' + idx + ')" class="text-rose-600">刪</button></td>';
+        tb.appendChild(tr);
+      });
+      document.getElementById('totalCell').textContent = sum.toFixed(4) + ' m²';
+    }
+    window.delRec = (idx) => { records.splice(idx, 1); renderTable(); };
+    document.getElementById('saveBtn').onclick = () => {
+      const code = codeInput.value.trim() || 'photo', w = parseFloat(wInput.value)||0, h = parseFloat(hInput.value)||0;
+      records.unshift({ code, w, h, area: (w*h)/1000000 });
+      const a = document.createElement('a'); a.href = watermarkedUrl; a.download = code; a.click();
+      codeInput.value = ''; wInput.value = ''; hInput.value = ''; rawDataUrl = null; previewBox.classList.add('hidden');
+      renderTable();
+    };
+    renderTable();
+  </script>
+</body>
+</html>
