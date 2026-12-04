@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>影相尺寸記錄器 v5</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="尺寸記錄" />
+  <meta name="theme-color" content="#0f172a" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; color: #0f172a; padding-bottom: 48px; }
+    header { position: sticky; top: 0; z-index: 30; background: #0f172a; color: #fff; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+    .hdr-title { font-size: 16px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 6px; }
+    .ver-tag { font-size: 10px; font-weight: 700; background: #0284c7; color: #fff; padding: 2px 6px; border-radius: 6px; }
+    .hdr-sub { font-size: 11px; color: #cbd5e1; display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot-on { background: #34d399; }
+    .dot-off { background: #fbbf24; }
+    .btn-hdr { background: #1e293b; color: #fff; border: 1px solid #334155; border-radius: 10px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .cloud-bar { background: #ecfdf5; border-bottom: 1px solid #a7f3d0; color: #065f46; font-size: 12px; padding: 8px 16px; display: none; align-items: center; justify-content: space-between; }
+    main { max-width: 520px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: #fff; border-radius: 18px; padding: 16px; border: 1px solid #e2e8f0; box-shadow: 0 1px 4px rgba(15,23,42,0.05); }
+    .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-cam-primary { background: linear-gradient(135deg, #1e293b, #0f172a); color: #fff; border: none; border-radius: 14px; padding: 18px 10px; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+    .btn-cam-secondary { background: #f8fafc; color: #0f172a; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 18px 10px; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; user-select: none; }
+    .btn-native { display: block; width: 100%; margin-top: 10px; background: #f0f9ff; color: #0369a1; border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; font-size: 13px; font-weight: 700; text-align: center; cursor: pointer; user-select: none; }
+    .file-inp { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; opacity: 0; }
+    .cam-box { position: relative; border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 3/4; display: none; }
+    .cam-box video { width: 100%; height: 100%; object-fit: cover; }
+    .cam-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; }
+    .pill { border: none; border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: inline-flex; align-items: center; justify-content: center; }
+    .pill-dark { background: rgba(0,0,0,0.55); color: #fff; }
+    .pill-flash-on { background: #fbbf24; color: #0f172a; }
+    .cam-bottom { position: absolute; bottom: 16px; left: 0; right: 0; display: flex; align-items: center; justify-content: space-around; padding: 0 20px; }
+    .shutter { width: 66px; height: 66px; border-radius: 50%; border: 4px solid #fff; background: rgba(255,255,255,0.25); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .shutter-inner { width: 48px; height: 48px; border-radius: 50%; background: #fff; }
+    .field-group { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .dim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label.lbl { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 5px; }
+    input.inp { width: 100%; padding: 11px 12px; border: 1.5px solid #cbd5e1; border-radius: 12px; font-size: 16px; outline: none; background: #fff; color: #0f172a; }
+    input.inp:focus { border-color: #0284c7; box-shadow: 0 0 0 3px rgba(2,132,199,0.15); }
+    .area-hint { text-align: right; font-size: 12px; color: #64748b; }
+    .area-hint strong { color: #0369a1; font-size: 14px; }
+    .preview-wrap { margin-top: 14px; display: none; flex-direction: column; gap: 10px; }
+    .preview-img { width: 100%; border-radius: 12px; border: 1px solid #e2e8f0; display: block; }
+    .btn-save { width: 100%; background: #059669; color: #fff; border: none; border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-save:disabled { opacity: 0.55; cursor: not-allowed; }
+    .sub-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .btn-sub { border: none; border-radius: 10px; padding: 10px 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-blue { background: #0284c7; color: #fff; }
+    .btn-indigo { background: #4f46e5; color: #fff; }
+    .btn-gray { background: #e2e8f0; color: #334155; }
+    .tbl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .date-inp { padding: 7px 10px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 13px; font-weight: 700; background: #fff; }
+    .tbl-btns { display: flex; gap: 6px; }
+    .btn-sm { border: none; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-amber { background: #f59e0b; color: #fff; }
+    .btn-dark { background: #0f172a; color: #fff; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { text-align: left; color: #64748b; padding: 8px 4px; border-bottom: 1.5px solid #e2e8f0; white-space: nowrap; }
+    td { padding: 8px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    .thumb { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; border: 1px solid #cbd5e1; cursor: pointer; display: block; }
+    .badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
+    .b-ok { background: #d1fae5; color: #065f46; }
+    .b-wait { background: #fef3c7; color: #92400e; }
+    .num { text-align: right; font-family: ui-monospace, SFMono-Regular, monospace; }
+    .act-btn { background: none; border: none; font-size: 12px; font-weight: 700; padding: 4px; cursor: pointer; }
+    .c-blue { color: #0284c7; }
+    .c-green { color: #059669; }
+    .c-red { color: #dc2626; }
+    .c-gray { color: #475569; }
+    .edit-inp { width: 58px; padding: 4px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 12px; }
+    tfoot td { background: #f8fafc; border-top: 2px solid #cbd5e1; font-weight: 800; padding: 11px 6px; font-size: 13px; }
+    .total-val { color: #0369a1; font-size: 15px; }
+    .empty { text-align: center; color: #94a3b8; padding: 28px 0; }
+    .toast { position: fixed; top: 68px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.95); color: #fff; font-size: 12px; font-weight: 600; padding: 10px 18px; border-radius: 999px; z-index: 99; display: none; max-width: 90%; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal { background: #fff; border-radius: 18px; width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto; padding: 18px; }
+    .modal h2 { margin: 0 0 12px; font-size: 16px; }
+    .script-box { width: 100%; font-family: monospace; font-size: 11px; padding: 8px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; margin-top: 6px; }
+    .zoom-img { max-width: 100%; max-height: 88vh; border-radius: 12px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 class="hdr-title">影相尺寸記錄器 <span class="ver-tag">v5</span></h1>
+      <div class="hdr-sub">
+        <span id="netDot" class="dot dot-on"></span>
+        <span id="netText">線上模式</span>
+        <span>·</span>
+        <span id="dbCount">本地已存 0 筆</span>
+      </div>
+    </div>
+    <button type="button" class="btn-hdr" id="openSettingsBtn">雲端設定</button>
+  </header>
+
+  <div id="cloudBar" class="cloud-bar">
+    <span>已鎖定指定雲端資料夾（自動直傳啟用）</span>
+    <strong id="cloudFolderLabel">已連線</strong>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <main>
+    <section class="card">
+      <div id="camLaunch">
+        <div class="cam-grid">
+          <button type="button" class="btn-cam-primary" id="startCamBtn">
+            <span style="font-size:22px;">📷</span>
+            <span>開啟相機影相</span>
+          </button>
+          <label for="galleryInput" class="btn-cam-secondary">
+            <span style="font-size:22px;">🖼️</span>
+            <span>從相簿揀相</span>
+          </label>
+        </div>
+        <label for="nativeCamInput" class="btn-native">使用手機原生相機（支援原生閃光燈）</label>
+      </div>
+
+      <div id="camBox" class="cam-box">
+        <video id="videoEl" autoplay playsinline muted></video>
+        <div class="cam-top">
+          <button type="button" id="flashBtn" class="pill pill-dark">閃光燈：關</button>
+          <button type="button" id="closeCamBtn" class="pill pill-dark">關閉</button>
+        </div>
+        <div class="cam-bottom">
+          <label for="galleryInput" id="camGalleryBtn" class="pill pill-dark">相簿</label>
+          <button type="button" id="shutterBtn" class="shutter"><span class="shutter-inner"></span></button>
+          <button type="button" id="flipCamBtn" class="pill pill-dark">翻轉</button>
+        </div>
+      </div>
+
+      <input id="galleryInput" type="file" accept="image/*" class="file-inp" />
+      <input id="nativeCamInput" type="file" accept="image/*" capture="environment" class="file-inp" />
+
+      <div class="field-group">
+        <div>
+          <label class="lbl" for="codeInput">編號（雲端與下載檔名，純編號不加 .jpg）</label>
+          <input id="codeInput" class="inp" type="text" placeholder="例如：C1" autocomplete="off" />
+        </div>
+        <div class="dim-row">
+          <div>
+            <label class="lbl" for="widthInput">寬 (mm)</label>
+            <input id="widthInput" class="inp" type="number" inputmode="decimal" placeholder="例如：1200" />
+          </div>
+          <div>
+            <label class="lbl" for="heightInput">高 (mm)</label>
+            <input id="heightInput" class="inp" type="number" inputmode="decimal" placeholder="例如：2400" />
+          </div>
+        </div>
+        <div id="areaHint" class="area-hint hidden">
+          單件面積：<strong id="singleAreaVal">0.0000</strong> m²（不會印在相片上）
+        </div>
+      </div>
+
+      <div id="previewWrap" class="preview-wrap">
+        <div style="font-size:12px;font-weight:700;color:#475569;">相片中央純文字水印預覽（無黑色底框）</div>
+        <img id="previewImg" class="preview-img" alt="水印預覽" />
+        <button type="button" id="saveRecordBtn" class="btn-save">儲存記錄</button>
+        <div class="sub-actions">
+          <button type="button" id="downloadCurrentBtn" class="btn-sub btn-blue">下載手機</button>
+          <button type="button" id="shareCurrentBtn" class="btn-sub btn-indigo">分享相簿</button>
+          <button type="button" id="clearPhotoBtn" class="btn-sub btn-gray">清除重拍</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="tbl-head">
+        <input id="datePicker" type="date" class="date-inp" />
+        <div class="tbl-btns">
+          <button type="button" id="batchSyncBtn" class="btn-sm btn-amber hidden">補傳雲端 (0)</button>
+          <button type="button" id="exportCsvBtn" class="btn-sm btn-dark">匯出 CSV</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>相片</th>
+              <th>編號</th>
+              <th>尺寸 (mm)</th>
+              <th class="num">面積 (m²)</th>
+              <th style="text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+          <tfoot id="tableFoot" class="hidden">
+            <tr>
+              <td colspan="3" id="totalLabel">當日總面積</td>
+              <td class="num total-val" id="totalAreaVal">0.0000 m²</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="zoomModal" class="modal-bg">
+    <img id="zoomImg" class="zoom-img" alt="放大預覽" />
+  </div>
+
+  <div id="settingsModal" class="modal-bg">
+    <div class="modal">
+      <h2>Google 雲端自動直傳設定</h2>
+      <div class="field-group" style="margin-top:0;">
+        <div>
+          <label class="lbl" for="scriptUrlInp">Google Apps Script 網址</label>
+          <input id="scriptUrlInp" class="inp" type="url" placeholder="https://script.google.com/macros/s/.../exec" style="font-size:13px;" />
+        </div>
+        <div>
+          <label class="lbl" for="folderUrlInp">目標資料夾連結（貼上 Drive 資料夾連結）</label>
+          <input id="folderUrlInp" class="inp" type="text" placeholder="https://drive.google.com/drive/folders/..." style="font-size:13px;" />
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
+          <input id="autoSyncChk" type="checkbox" checked style="width:18px;height:18px;" />
+          設定後每次按儲存自動上傳至上述資料夾
+        </label>
+        <div>
+          <button type="button" id="toggleScriptBtn" class="act-btn c-blue" style="padding:0;text-decoration:underline;">查看／複製 Google Apps Script v4 腳本</button>
+          <div id="scriptArea" class="hidden">
+            <textarea id="scriptCodeBox" class="script-box" rows="7" readonly></textarea>
+            <button type="button" id="copyScriptBtn" class="btn-sm btn-dark" style="width:100%;margin-top:6px;">一鍵複製腳本</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+          <button type="button" id="testSaveSettingsBtn" class="btn-save" style="padding:11px;font-size:13px;">測試並儲存設定</button>
+          <button type="button" id="closeSettingsBtn" class="btn-sub btn-gray" style="padding:11px;font-size:13px;">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var DB_NAME = 'PhotoSizeTracker_Full_DB';
+      var DB_VER = 1;
+      var STORE = 'records';
+      var SETTINGS_KEY = 'photo_size_settings_v2';
+
+      var APPS_SCRIPT_CODE = [
+        'function doGet() {',
+        "  return ContentService.createTextOutput('v4_VERIFIED_OK').setMimeType(ContentService.MimeType.TEXT);",
+        '}',
+        '',
+        'function doPost(e) {',
+        '  var lock = LockService.getScriptLock();',
+        '  try {',
+        '    lock.waitLock(20000);',
+        '    var data = JSON.parse(e.postData.contents);',
+        "    if (data.action === 'ping') {",
+        "      return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4' })).setMimeType(ContentService.MimeType.JSON);",
+        '    }',
+        '    var cache = CacheService.getScriptCache();',
+        '    if (data.uploadId) {',
+        "      var doneId = cache.get('up_' + data.uploadId);",
+        '      if (doneId) {',
+        "        return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4', duplicate: true, fileId: doneId })).setMimeType(ContentService.MimeType.JSON);",
+        '      }',
+        '    }',
+        '    var folder = data.folderId ? DriveApp.getFolderById(data.folderId) : DriveApp.getRootFolder();',
+        "    var rawBase64 = data.base64 || data.imageBase64 || data.imageData || data.image || data.fileData || '';",
+        "    if (rawBase64.indexOf(',') !== -1) rawBase64 = rawBase64.split(',')[1];",
+        "    if (!rawBase64) return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: 'Empty base64' })).setMimeType(ContentService.MimeType.JSON);",
+        '    var bytes = Utilities.base64Decode(rawBase64);',
+        "    if (!bytes || bytes.length === 0) return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: 'Zero bytes decoded' })).setMimeType(ContentService.MimeType.JSON);",
+        "    var name = (data.fileName || ('IMG_' + new Date().getTime())).trim();",
+        '    var existing = folder.getFilesByName(name);',
+        '    while (existing.hasNext()) { existing.next().setTrashed(true); }',
+        "    var blob = Utilities.newBlob(bytes, 'image/jpeg', name);",
+        '    var file = folder.createFile(blob);',
+        "    if (data.uploadId) cache.put('up_' + data.uploadId, file.getId(), 300);",
+        "    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', version: 'v4', fileId: file.getId(), size: bytes.length })).setMimeType(ContentService.MimeType.JSON);",
+        '  } catch (err) {',
+        "    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.toString() })).setMimeType(ContentService.MimeType.JSON);",
+        '  } finally {',
+        '    try { lock.releaseLock(); } catch (ignore) {}',
+        '  }',
+        '}'
+      ].join('\n');
+
+      function $(id) { return document.getElementById(id); }
+
+      function getTodayStr() {
+        var d = new Date();
+        var m = String(d.getMonth() + 1);
+        var day = String(d.getDate());
+        if (m.length < 2) m = '0' + m;
+        if (day.length < 2) day = '0' + day;
+        return d.getFullYear() + '-' + m + '-' + day;
+      }
+
+      var state = {
+        records: [],
+        selectedDate: getTodayStr(),
+        rawPhoto: null,
+        watermarkedPhoto: null,
+        stream: null,
+        facingMode: 'environment',
+        flashOn: false,
+        editingId: null,
+        isSaving: false,
+        syncing: false,
+        settings: { scriptUrl: '', folderInput: '', autoSync: true }
+      };
+
+      var toastTimer = null;
+      function showToast(msg) {
+        var el = $('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.style.display = 'block';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.style.display = 'none'; }, 3200);
+      }
+
+      window.addEventListener('error', function (e) {
+        showToast('程式提示：' + (e && e.message ? e.message : '發生異常'));
+      });
+
+      function escHtml(s) {
+        var map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+        return String(s || '').replace(/[&<>"']/g, function (m) { return map[m]; });
+      }
+
+      function calcAreaSqm(w, h) {
+        var nw = parseFloat(w);
+        var nh = parseFloat(h);
+        if (isNaN(nw) || isNaN(nh) || nw <= 0 || nh <= 0) return 0;
+        return (nw * nh) / 1000000;
+      }
+
+      function extractFolderId(input) {
+        if (!input) return '';
+        var t = input.trim();
+        var m = t.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+        return m ? m[1] : t;
+      }
+
+      function openDB() {
+        return new Promise(function (resolve, reject) {
+          var req = indexedDB.open(DB_NAME, DB_VER);
+          req.onupgradeneeded = function (e) {
+            var db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE)) {
+              db.createObjectStore(STORE, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      }
+
+      function dbGetAll() {
+        return openDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var req = db.transaction(STORE, 'readonly').objectStore(STORE).getAll();
+            req.onsuccess = function () { resolve(req.result || []); };
+            req.onerror = function () { reject(req.error); };
+          });
+        });
+      }
+
+      function dbPut(rec) {
+        return openDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).put(rec);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        });
+      }
+
+      function dbDel(id) {
+        return openDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(STORE, 'readwrite');
+            tx.objectStore(STORE).delete(id);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error); };
+          });
+        });
+      }
+
+      function compressRawImage(src) {
+        return new Promise(function (resolve, reject) {
+          var img = new Image();
+          img.onload = function () {
+            var maxDim = 1600;
+            var w = img.naturalWidth || img.width;
+            var h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              var r = Math.min(maxDim / w, maxDim / h);
+              w = Math.round(w * r);
+              h = Math.round(h * r);
+            }
+            var c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(c.toDataURL('image/jpeg', 0.9));
+          };
+          img.onerror = function () { reject(new Error('圖片載入失敗')); };
+          img.src = src;
+        });
+      }
+
+      function drawCenterWatermark(imgSrc, code, wMm, hMm) {
+        return new Promise(function (resolve, reject) {
+          var img = new Image();
+          img.onload = function () {
+            var w = img.naturalWidth || img.width;
+            var h = img.naturalHeight || img.height;
+            var c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            var ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+
+            var lines = [];
+            if (code) lines.push(code);
+            if (wMm && hMm) lines.push(wMm + ' \u00D7 ' + hMm + ' mm');
+
+            if (lines.length > 0) {
+              var base = Math.max(32, Math.round(Math.min(w, h) * 0.072));
+              ctx.font = 'bold ' + base + 'px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.lineJoin = 'round';
+              ctx.lineWidth = Math.max(5, Math.round(base * 0.14));
+              ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+              ctx.fillStyle = '#ffffff';
+              ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+              ctx.shadowBlur = Math.max(4, Math.round(base * 0.12));
+
+              var lh = Math.round(base * 1.32);
+              var startY = h / 2 - ((lines.length - 1) * lh) / 2;
+              for (var i = 0; i < lines.length; i++) {
+                var y = startY + i * lh;
+                ctx.strokeText(lines[i], w / 2, y, w - 40);
+                ctx.fillText(lines[i], w / 2, y, w - 40);
+              }
+            }
+            resolve(c.toDataURL('image/jpeg', 0.88));
+          };
+          img.onerror = function () { reject(new Error('水印繪製失敗')); };
+          img.src = imgSrc;
+        });
+      }
+
+      function updateSaveBtnText() {
+        var btn = $('saveRecordBtn');
+        if (state.isSaving || state.syncing) {
+          btn.textContent = '儲存與上傳中...';
+          btn.disabled = true;
+          return;
+        }
+        btn.disabled = false;
+        var canAuto = navigator.onLine && state.settings.autoSync && state.settings.scriptUrl;
+        btn.textContent = canAuto ? '儲存記錄（自動直傳指定雲端）' : '儲存記錄（保存至手機當日表）';
+      }
+
+      function updateNetAndCloudUI() {
+        var online = navigator.onLine;
+        $('netDot').className = 'dot ' + (online ? 'dot-on' : 'dot-off');
+        $('netText').textContent = online ? '線上模式' : '線下模式（本地保存）';
+        $('dbCount').textContent = '本地已存 ' + state.records.length + ' 筆';
+
+        var hasCloud = Boolean(state.settings.scriptUrl && state.settings.autoSync);
+        $('cloudBar').style.display = hasCloud ? 'flex' : 'none';
+        if (hasCloud) {
+          $('cloudFolderLabel').textContent = state.settings.folderInput ? '指定資料夾' : '根目錄';
+        }
+        updateSaveBtnText();
+      }
+
+      async function refreshPreview() {
+        var w = $('widthInput').value.trim();
+        var h = $('heightInput').value.trim();
+        var code = $('codeInput').value.trim();
+        if (w && h) {
+          $('areaHint').classList.remove('hidden');
+          $('singleAreaVal').textContent = calcAreaSqm(w, h).toFixed(4);
+        } else {
+          $('areaHint').classList.add('hidden');
+        }
+        if (!state.rawPhoto) {
+          $('previewWrap').style.display = 'none';
+          return;
+        }
+        try {
+          state.watermarkedPhoto = await drawCenterWatermark(state.rawPhoto, code, w, h);
+          $('previewImg').src = state.watermarkedPhoto;
+          $('previewWrap').style.display = 'flex';
+          updateSaveBtnText();
+        } catch (err) {
+          showToast('預覽產生失敗，請重新選取相片');
+        }
+      }
+
+      function stopCamera() {
+        if (state.stream) {
+          var tracks = state.stream.getTracks();
+          for (var i = 0; i < tracks.length; i++) { tracks[i].stop(); }
+          state.stream = null;
+        }
+        state.flashOn = false;
+        $('flashBtn').className = 'pill pill-dark';
+        $('flashBtn').textContent = '閃光燈：關';
+        $('camBox').style.display = 'none';
+        $('camLaunch').style.display = 'block';
+      }
+
+      async function startCamera(mode) {
+        stopCamera();
+        state.facingMode = mode || state.facingMode;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('此瀏覽器不支援即時鏡頭，請點下方「使用手機原生相機」');
+          return;
+        }
+        try {
+          var stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: state.facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            audio: false
+          });
+          state.stream = stream;
+          $('camLaunch').style.display = 'none';
+          $('camBox').style.display = 'block';
+          var v = $('videoEl');
+          v.srcObject = stream;
+          await v.play();
+        } catch (err) {
+          showToast('未能開啟網頁相機（請允許權限，或點下方「使用手機原生相機」）');
+        }
+      }
+
+      async function toggleFlash() {
+        if (!state.stream) return;
+        var track = state.stream.getVideoTracks()[0];
+        if (!track) return;
+        var next = !state.flashOn;
+        try {
+          await track.applyConstraints({ advanced: [{ torch: next }] });
+          state.flashOn = next;
+          $('flashBtn').className = 'pill ' + (next ? 'pill-flash-on' : 'pill-dark');
+          $('flashBtn').textContent = '閃光燈：' + (next ? '開' : '關');
+        } catch (err) {
+          showToast('iPhone 網頁不支援閃光燈，請改用「使用手機原生相機」');
+        }
+      }
+
+      async function handleFileInput(e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        stopCamera();
+        showToast('正在處理相片...');
+        var objUrl = null;
+        try {
+          if (window.URL && URL.createObjectURL) {
+            objUrl = URL.createObjectURL(file);
+            state.rawPhoto = await compressRawImage(objUrl);
+          } else {
+            var dataUrl = await new Promise(function (resolve, reject) {
+              var reader = new FileReader();
+              reader.onload = function () { resolve(reader.result); };
+              reader.onerror = function () { reject(new Error('讀取檔案失敗')); };
+              reader.readAsDataURL(file);
+            });
+            state.rawPhoto = await compressRawImage(dataUrl);
+          }
+          await refreshPreview();
+          showToast('已載入相片，請輸入編號及尺寸');
+        } catch (err) {
+          showToast('讀取相片失敗，請重新拍攝或選取');
+        } finally {
+          if (objUrl) { URL.revokeObjectURL(objUrl); }
+        }
+      }
+
+      async function uploadSingleToCloud(rec) {
+        if (!state.settings.scriptUrl || !navigator.onLine) return false;
+        var parts = (rec.photo || '').split(',');
+        if (parts.length < 2 || !parts[1]) return false;
+        var fileName = rec.code.trim() || ('IMG_' + rec.id);
+        var res = await fetch(state.settings.scriptUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            uploadId: rec.uploadId || rec.id,
+            folderId: extractFolderId(state.settings.folderInput),
+            fileName: fileName,
+            base64: parts[1]
+          })
+        });
+        var json = await res.json();
+        return json && json.status === 'ok';
+      }
+
+      async function dataUrlToFile(dataUrl, pureName) {
+        var res = await fetch(dataUrl);
+        var blob = await res.blob();
+        return new File([blob], pureName || 'photo', { type: 'image/jpeg' });
+      }
+
+      function downloadPhoto(dataUrl, pureName) {
+        var a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = pureName || 'photo';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }
+
+      async function sharePurePhoto(dataUrl, pureName) {
+        try {
+          var file = await dataUrlToFile(dataUrl, pureName);
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file] });
+          } else {
+            downloadPhoto(dataUrl, pureName);
+            showToast('已直接下載相片到手機');
+          }
+        } catch (err) {
+          if (err && err.name !== 'AbortError') showToast('分享已取消或失敗');
+        }
+      }
+
+      function renderTable() {
+        var dayRecs = state.records
+          .filter(function (r) { return r.date === state.selectedDate; })
+          .sort(function (a, b) { return b.createdAt - a.createdAt; });
+
+        var pending = dayRecs.filter(function (r) { return !r.synced; }).length;
+        var batchBtn = $('batchSyncBtn');
+        if (pending > 0 && state.settings.scriptUrl && !state.syncing) {
+          batchBtn.classList.remove('hidden');
+          batchBtn.textContent = '補傳雲端 (' + pending + ')';
+        } else {
+          batchBtn.classList.add('hidden');
+        }
+
+        var tbody = $('tableBody');
+        if (dayRecs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="empty">當日暫無記錄</td></tr>';
+          $('tableFoot').classList.add('hidden');
+          updateNetAndCloudUI();
+          return;
+        }
+
+        var total = 0;
+        var html = [];
+        for (var i = 0; i < dayRecs.length; i++) {
+          var r = dayRecs[i];
+          total += r.areaSqm || 0;
+          var isEdit = state.editingId === r.id;
+          html.push(
+            '<tr>' +
+              '<td><img src="' + r.photo + '" class="thumb" data-zoom="' + r.id + '" alt="' + escHtml(r.code) + '" /></td>' +
+              '<td>' +
+                (isEdit
+                  ? '<input class="edit-inp" id="ed_code_' + r.id + '" value="' + escHtml(r.code) + '" />'
+                  : '<strong>' + escHtml(r.code) + '</strong><br><span class="badge ' + (r.synced ? 'b-ok' : 'b-wait') + '">' + (r.synced ? '已同步' : '待同步') + '</span>') +
+              '</td>' +
+              '<td>' +
+                (isEdit
+                  ? '<input type="number" class="edit-inp" style="width:52px" id="ed_w_' + r.id + '" value="' + escHtml(r.widthMm) + '" /> &times; <input type="number" class="edit-inp" style="width:52px" id="ed_h_' + r.id + '" value="' + escHtml(r.heightMm) + '" />'
+                  : escHtml(r.widthMm) + ' &times; ' + escHtml(r.heightMm)) +
+              '</td>' +
+              '<td class="num">' + (r.areaSqm || 0).toFixed(4) + '</td>' +
+              '<td style="text-align:right;white-space:nowrap;">' +
+                (isEdit
+                  ? '<button type="button" class="act-btn c-green" data-save="' + r.id + '">存</button><button type="button" class="act-btn c-gray" data-cancel="' + r.id + '">取</button>'
+                  : '<button type="button" class="act-btn c-blue" data-edit="' + r.id + '">改</button><button type="button" class="act-btn c-gray" data-dl="' + r.id + '">下載</button><button type="button" class="act-btn c-red" data-del="' + r.id + '">刪</button>') +
+              '</td>' +
+            '</tr>'
+          );
+        }
+        tbody.innerHTML = html.join('');
+        $('tableFoot').classList.remove('hidden');
+        $('totalLabel').textContent = '當日總面積（共 ' + dayRecs.length + ' 件）';
+        $('totalAreaVal').textContent = total.toFixed(4) + ' m\u00B2';
+        updateNetAndCloudUI();
+      }
+
+      $('startCamBtn').onclick = function () { startCamera('environment'); };
+      $('closeCamBtn').onclick = stopCamera;
+      $('flashBtn').onclick = toggleFlash;
+      $('flipCamBtn').onclick = function () {
+        startCamera(state.facingMode === 'environment' ? 'user' : 'environment');
+      };
+      $('camGalleryBtn').onclick = stopCamera;
+      $('galleryInput').onchange = handleFileInput;
+      $('nativeCamInput').onchange = handleFileInput;
+
+      $('shutterBtn').onclick = async function () {
+        var v = $('videoEl');
+        if (!v || !v.videoWidth) {
+          showToast('相機尚未準備完成，請稍等一下再按');
+          return;
+        }
+        var c = document.createElement('canvas');
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        stopCamera();
+        try {
+          state.rawPhoto = await compressRawImage(c.toDataURL('image/jpeg', 0.92));
+          await refreshPreview();
+        } catch (err) {
+          showToast('拍照處理失敗，請重試');
+        }
+      };
+
+      ['codeInput', 'widthInput', 'heightInput'].forEach(function (id) {
+        $(id).addEventListener('input', refreshPreview);
+      });
+
+      $('clearPhotoBtn').onclick = function () {
+        state.rawPhoto = null;
+        state.watermarkedPhoto = null;
+        refreshPreview();
+      };
+
+      $('downloadCurrentBtn').onclick = function () {
+        if (state.watermarkedPhoto) downloadPhoto(state.watermarkedPhoto, $('codeInput').value.trim());
+      };
+
+      $('shareCurrentBtn').onclick = function () {
+        if (state.watermarkedPhoto) sharePurePhoto(state.watermarkedPhoto, $('codeInput').value.trim());
+      };
+
+      $('saveRecordBtn').onclick = async function () {
+        if (state.isSaving || state.syncing) return;
+        var code = $('codeInput').value.trim();
+        var w = $('widthInput').value.trim();
+        var h = $('heightInput').value.trim();
+        if (!state.watermarkedPhoto) return showToast('請先影相或揀相');
+        if (!code) return showToast('請輸入編號');
+        if (!w || !h) return showToast('請輸入寬及高 (mm)');
+
+        var shouldAutoSync = Boolean(navigator.onLine && state.settings.autoSync && state.settings.scriptUrl);
+        state.isSaving = true;
+        if (shouldAutoSync) state.syncing = true;
+        updateSaveBtnText();
+
+        try {
+          var uid = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          var rec = {
+            id: uid,
+            uploadId: uid,
+            date: state.selectedDate,
+            code: code,
+            widthMm: w,
+            heightMm: h,
+            areaSqm: calcAreaSqm(w, h),
+            rawPhoto: state.rawPhoto,
+            photo: state.watermarkedPhoto,
+            synced: false,
+            createdAt: Date.now()
+          };
+
+          await dbPut(rec);
+          state.records.unshift(rec);
+          state.rawPhoto = null;
+          state.watermarkedPhoto = null;
+          $('codeInput').value = '';
+          $('widthInput').value = '';
+          $('heightInput').value = '';
+          await refreshPreview();
+          renderTable();
+
+          if (shouldAutoSync) {
+            try {
+              var ok = await uploadSingleToCloud(rec);
+              if (ok) {
+                rec.synced = true;
+                await dbPut(rec);
+                showToast('已儲存並自動上傳雲端：' + rec.code);
+              } else {
+                showToast('已儲存於手機（雲端上傳失敗，可稍後補傳）');
+              }
+            } catch (err) {
+              showToast('已儲存於手機（雲端連線失敗，可稍後補傳）');
+            }
+          } else {
+            showToast(navigator.onLine ? '已儲存至當日表格' : '線下模式：已安全存於手機，有網後可補傳雲端');
+          }
+        } finally {
+          state.isSaving = false;
+          state.syncing = false;
+          updateSaveBtnText();
+          renderTable();
+        }
+      };
+
+      $('datePicker').onchange = function (e) {
+        state.selectedDate = e.target.value || getTodayStr();
+        state.editingId = null;
+        renderTable();
+      };
+
+      $('tableBody').onclick = async function (e) {
+        var t = e.target;
+        if (!t || !t.dataset) return;
+        if (t.dataset.zoom) {
+          var zRec = state.records.find(function (r) { return r.id === t.dataset.zoom; });
+          if (zRec) { $('zoomImg').src = zRec.photo; $('zoomModal').style.display = 'flex'; }
+        } else if (t.dataset.edit) {
+          state.editingId = t.dataset.edit;
+          renderTable();
+        } else if (t.dataset.cancel) {
+          state.editingId = null;
+          renderTable();
+        } else if (t.dataset.save) {
+          var id = t.dataset.save;
+          var rec = state.records.find(function (r) { return r.id === id; });
+          if (!rec) return;
+          var nc = $('ed_code_' + id).value.trim();
+          var nw = $('ed_w_' + id).value.trim();
+          var nh = $('ed_h_' + id).value.trim();
+          if (!nc || !nw || !nh) return showToast('編號及尺寸不可留空');
+          rec.code = nc;
+          rec.widthMm = nw;
+          rec.heightMm = nh;
+          rec.areaSqm = calcAreaSqm(nw, nh);
+          rec.photo = await drawCenterWatermark(rec.rawPhoto || rec.photo, nc, nw, nh);
+          rec.uploadId = rec.id + '_' + Date.now();
+          rec.synced = false;
+          await dbPut(rec);
+          state.editingId = null;
+          renderTable();
+          showToast('已更新尺寸並重繪無黑框純文字水印');
+        } else if (t.dataset.dl) {
+          var dRec = state.records.find(function (r) { return r.id === t.dataset.dl; });
+          if (dRec) downloadPhoto(dRec.photo, dRec.code);
+        } else if (t.dataset.del) {
+          if (!confirm('確定要刪除這筆記錄？')) return;
+          var delId = t.dataset.del;
+          await dbDel(delId);
+          state.records = state.records.filter(function (r) { return r.id !== delId; });
+          renderTable();
+          showToast('已刪除記錄');
+        }
+      };
+
+      $('zoomModal').onclick = function () { $('zoomModal').style.display = 'none'; };
+
+      $('batchSyncBtn').onclick = async function () {
+        if (state.syncing || state.isSaving) return;
+        if (!navigator.onLine) return showToast('目前離線，請連網後再補傳');
+        if (!state.settings.scriptUrl) return showToast('請先設定 Apps Script 網址');
+        var pending = state.records.filter(function (r) { return r.date === state.selectedDate && !r.synced; });
+        if (!pending.length) return;
+        state.syncing = true;
+        $('batchSyncBtn').disabled = true;
+        $('batchSyncBtn').textContent = '補傳中...';
+        var okCount = 0;
+        try {
+          for (var i = 0; i < pending.length; i++) {
+            try {
+              if (await uploadSingleToCloud(pending[i])) {
+                pending[i].synced = true;
+                await dbPut(pending[i]);
+                okCount++;
+              }
+            } catch (err) {}
+          }
+        } finally {
+          state.syncing = false;
+          $('batchSyncBtn').disabled = false;
+          renderTable();
+        }
+        showToast('補傳完成：成功 ' + okCount + ' / ' + pending.length + ' 張');
+      };
+
+      $('exportCsvBtn').onclick = function () {
+        var dayRecs = state.records.filter(function (r) { return r.date === state.selectedDate; });
+        if (!dayRecs.length) return showToast('當日沒有記錄可匯出');
+        var total = 0;
+        var rows = [['日期', '編號', '寬(mm)', '高(mm)', '面積(m\u00B2)', '雲端狀態']];
+        for (var i = 0; i < dayRecs.length; i++) {
+          var r = dayRecs[i];
+          total += r.areaSqm || 0;
+          rows.push([r.date, r.code, r.widthMm, r.heightMm, (r.areaSqm || 0).toFixed(4), r.synced ? '已同步' : '待同步']);
+        }
+        rows.push(['總計', dayRecs.length + ' 件', '', '', total.toFixed(4), '']);
+        var csvText = '\uFEFF' + rows.map(function (x) { return x.join(','); }).join('\n');
+        var blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = '尺寸記錄_' + state.selectedDate + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      };
+
+      $('scriptCodeBox').value = APPS_SCRIPT_CODE;
+      $('openSettingsBtn').onclick = function () {
+        $('scriptUrlInp').value = state.settings.scriptUrl || '';
+        $('folderUrlInp').value = state.settings.folderInput || '';
+        $('autoSyncChk').checked = state.settings.autoSync !== false;
+        $('settingsModal').style.display = 'flex';
+      };
+      $('closeSettingsBtn').onclick = function () { $('settingsModal').style.display = 'none'; };
+      $('toggleScriptBtn').onclick = function () { $('scriptArea').classList.toggle('hidden'); };
+      $('copyScriptBtn').onclick = function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(APPS_SCRIPT_CODE).then(function () { showToast('已複製 Google Apps Script v4'); });
+        } else {
+          $('scriptCodeBox').select();
+          document.execCommand('copy');
+          showToast('已複製 Google Apps Script v4');
+        }
+      };
+
+      $('testSaveSettingsBtn').onclick = async function () {
+        var url = $('scriptUrlInp').value.trim();
+        var folder = $('folderUrlInp').value.trim();
+        var auto = $('autoSyncChk').checked;
+        state.settings = { scriptUrl: url, folderInput: folder, autoSync: auto };
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+        updateNetAndCloudUI();
+        if (!url) {
+          $('settingsModal').style.display = 'none';
+          return showToast('已儲存設定（未填雲端網址）');
+        }
+        if (!navigator.onLine) {
+          $('settingsModal').style.display = 'none';
+          return showToast('已儲存設定（離線狀態跳過連線測試）');
+        }
+        $('testSaveSettingsBtn').textContent = '測試連線中...';
+        try {
+          var res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'ping' })
+          });
+          var j = await res.json();
+          if (j && j.status === 'ok') {
+            showToast('連線成功 (' + (j.version || 'ok') + ')！已鎖定自動上傳資料夾');
+            $('settingsModal').style.display = 'none';
+          } else {
+            showToast('設定已儲存，但測試回應異常，請檢查部署權限是否為「所有人」');
+          }
+        } catch (err) {
+          showToast('設定已儲存，但無法連線至網址，請確認網址結尾為 /exec');
+        } finally {
+          $('testSaveSettingsBtn').textContent = '測試並儲存設定';
+        }
+      };
+
+      window.addEventListener('online', updateNetAndCloudUI);
+      window.addEventListener('offline', updateNetAndCloudUI);
+
+      (async function init() {
+        $('datePicker').value = state.selectedDate;
+        try {
+          var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+          state.settings = {
+            scriptUrl: saved.scriptUrl || '',
+            folderInput: saved.folderInput || '',
+            autoSync: saved.autoSync !== false
+          };
+        } catch (err) {}
+        try {
+          state.records = await dbGetAll();
+        } catch (err) {
+          showToast('本地資料庫初始化失敗');
+        }
+        updateNetAndCloudUI();
+        renderTable();
+      })();
+    })();
+  </script>
+</body>
+</html>
